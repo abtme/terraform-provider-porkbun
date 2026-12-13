@@ -31,6 +31,7 @@ type fakePorkbun struct {
 	files    map[string]map[string][]byte
 	hosting  map[string]map[string]interface{}
 	calls    []string
+	x        *fakeExtra
 }
 
 func newFake() *fakePorkbun {
@@ -41,6 +42,7 @@ func newFake() *fakePorkbun {
 		contacts: map[string]map[string]map[string]string{}, emailFwd: map[string][]map[string]string{},
 		webhooks: map[int]map[string]interface{}{}, lib: map[string]map[string]interface{}{},
 		files: map[string]map[string][]byte{}, hosting: map[string]map[string]interface{}{},
+		x: newFakeExtra(),
 	}
 }
 
@@ -491,6 +493,8 @@ func (f *fakePorkbun) handle(w http.ResponseWriter, r *http.Request) {
 		ok(w, map[string]interface{}{"deleted": str(body["path"])})
 
 	default:
-		fail(w, 404, "NOT_FOUND", "fake has no "+p)
+		if !f.handleExtra(w, r, group, op, dom, at(3), body) {
+			fail(w, 404, "NOT_FOUND", "fake has no "+p)
+		}
 	}
 }

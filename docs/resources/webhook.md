@@ -16,6 +16,9 @@ A webhook endpoint that Porkbun calls on account events. Use the porkbun_webhook
 resource "porkbun_webhook" "events" {
   url    = "https://hooks.example.net/porkbun"
   events = ["domain.renewed", "dns.record.created"]
+
+  # Change this to have Porkbun issue a new signing secret.
+  rotate_secret_trigger = "2026-12"
 }
 
 output "webhook_secret" {
@@ -35,6 +38,7 @@ output "webhook_secret" {
 
 - `enabled` (Boolean) false disables the endpoint (status DISABLED) without deleting it.
 - `events` (Set of String) Event types to send. Unset means every event.
+- `rotate_secret_trigger` (String) Change this value (e.g. to a date) to have Porkbun generate a new signing secret. Deliveries are signed with the new secret at once.
 
 ### Read-Only
 

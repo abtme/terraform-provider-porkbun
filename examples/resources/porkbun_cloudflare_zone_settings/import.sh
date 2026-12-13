@@ -1,0 +1,1 @@
+terraform import porkbun_cloudflare_zone_settings.example example.com

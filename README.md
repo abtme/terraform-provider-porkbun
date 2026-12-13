@@ -3,7 +3,10 @@
 A [Terraform](https://www.terraform.io) / [OpenTofu](https://opentofu.org)
 provider for the [Porkbun API v3](https://porkbun.com/api/json/v3/documentation):
 DNS, nameservers, glue, DNSSEC, URL and email forwarding, WHOIS contacts,
-auto-renew, webhooks, Link in Bio pages and hosting.
+auto-renew, webhooks, Link in Bio pages, hosting (files, staging, backups),
+mailboxes, site shares, Cloudflare-connected zones, agent names (ANS) and,
+when you allow it, purchases: registrations, renewals, transfers, hosting
+plans, mailboxes, closeouts and auto top-up.
 
 ## Using the provider
 
@@ -34,7 +37,7 @@ Before you start:
 
 - Create an API key at <https://porkbun.com/account/api>. Give it the scopes
   you need (`read`, `dns`, `domains`, `email`, `hosting`; auto-renew on
-  needs `purchase` too).
+  needs `purchase` too, as do the paid resources).
 - Turn on **API Access** for every domain you manage, in the domain's
   details in the Porkbun UI. Otherwise calls for that domain fail.
 - If the key has an IP allowlist and your machine has IPv6, either allow
@@ -64,13 +67,50 @@ and response to stderr, with the keys redacted.
 | `porkbun_hosting_settings` | Hosting auto-renew, PHP and WordPress version, search visibility |
 | `porkbun_hosting_file` | One file on Secure Static Hosting |
 | `porkbun_hosting_wp_credentials` | A WordPress application password |
+| `porkbun_hosting_staging` | The staging copy of a WordPress site and its gate/guard settings |
+| `porkbun_hosting_backup` | An on-demand site backup (files + database) |
+| `porkbun_hosting_directory` | An empty directory on static hosting |
+| `porkbun_linkinbio_link_order` | The order of links on a Link in Bio page |
+| `porkbun_email_password` | A mailbox password (write-only) |
+| `porkbun_site_share` | Sharing one site with someone, after your approval on porkbun.com |
+| `porkbun_cloudflare_record` | A record in a Cloudflare-connected zone |
+| `porkbun_cloudflare_proxy` | Cloudflare proxy (orange cloud) on or off |
+| `porkbun_cloudflare_zone_settings` | SSL mode, HTTPS, TLS minimum, cache level... |
+| `porkbun_ans_agent` | An AI agent name (experimental; public and permanent) |
 
-Every resource except `porkbun_hosting_wp_credentials` can be imported; see
-each page in `docs/resources/` for the id format.
+Resources that spend money (see "Purchases" below):
+
+| Resource | Buys |
+|---|---|
+| `porkbun_domain_registration` | A new domain |
+| `porkbun_domain_renewal` | One renewal (change `triggers` to renew again) |
+| `porkbun_domain_transfer` | An inbound transfer, optionally held until the DNS zone is ready |
+| `porkbun_hosting_plan` | A hosting plan (first one per product is a 15-day trial) |
+| `porkbun_mailbox` | A mailbox (free when setting up a trial or paid-for one) |
+| `porkbun_closeout_purchase` | An expired domain from the closeout list |
+| `porkbun_account_auto_topup` | Auto top-up of account credit |
+
+Resources with an `import.sh` under `examples/resources/` can be imported;
+see each page in `docs/resources/` for the id format.
 
 Some resources only stop managing a setting when destroyed, because the
 API has nothing to undo: nameservers, auto-renew, contacts, hosting settings
-and the Link in Bio page are left as they are.
+the Link in Bio page and link order, email passwords, Cloudflare proxy and
+zone settings, and auto top-up are left as they are. Registrations,
+renewals, closeouts and mailboxes are only forgotten (there is no refund or
+delete); hosting plans and transfers are cancelled only with
+`cancel_on_destroy = true`.
+
+## Purchases
+
+Nothing is bought unless the provider has `allow_purchases = true` (or
+`PORKBUN_ALLOW_PURCHASES=true`); without it, a plan that would create a
+paid resource fails. Each paid resource also needs `cost_cents`, the exact
+price (from `porkbun_pricing`, `porkbun_domain_availability` or
+`porkbun_hosting_plans`). The provider runs Porkbun's dry run first, so a
+wrong price or missing funds stop it before any charge, and sends an
+`Idempotency-Key` so a retried request cannot buy twice. Purchases are
+paid from account credit.
 
 ## Data sources
 
@@ -80,20 +120,24 @@ and the Link in Bio page are left as they are.
 `porkbun_domain_availability`, `porkbun_domain_contacts`,
 `porkbun_email_forwards`, `porkbun_mailboxes`, `porkbun_account_balance`,
 `porkbun_webhook_event_types`, `porkbun_webhooks`, `porkbun_hosting`,
-`porkbun_linkinbio_page`, `porkbun_transfer`.
+`porkbun_linkinbio_page`, `porkbun_transfer`, `porkbun_cloudflare_records`,
+`porkbun_hosting_plans`, `porkbun_hosting_backups`,
+`porkbun_registration_requirements`, `porkbun_auto_topup`,
+`porkbun_site_shares`.
 
 `porkbun_api_request` calls any other **read-only** endpoint and returns the
 raw JSON, e.g. `dns/history/{domain}`, `dns/scan/{domain}`, `hosting/plans`,
 `account/invoices`, `domain/listTransfers`,
-`domain/getRegistrationRequirements/{tld}`. It refuses endpoints that change
-anything.
+`closeout/get/{domain}`. It refuses endpoints that change anything.
 
 ## Not covered
 
-On purpose, nothing in this provider spends money or runs one-off actions:
-registering, renewing or transferring domains, buying mailboxes or hosting,
-top-ups and payments, DNS zone restore, hosting backups and staging, API key
-sharing, and Porkbun's Cloudflare and agent-registry (ANS) features.
+One-off actions with no lasting object to manage are left to the Porkbun UI
+or API: account top-ups and payments, DNS zone restore, publishing or
+resetting staging, restoring backups, WordPress requests and media uploads,
+and Cloudflare connect/disconnect. Porkbun has not published the answer
+format of its Cloudflare endpoints, so the Cloudflare resources read it
+loosely and have only been tested against the fake API.
 
 ## Developing
 
@@ -106,8 +150,8 @@ go test ./...      # runs real Terraform against an in-memory fake Porkbun API
 
 The tests in `internal/provider` start a fake API (`fake_test.go`) that
 answers in Porkbun's own shapes and quirks, then apply, re-plan (the plan
-must be empty), import and destroy every resource. Use
-`TF_ACC_TERRAFORM_PATH=$(which tofu)` to run them with OpenTofu.
+must be empty), import and destroy every resource. To run them with
+OpenTofu: `TF_ACC_PROVIDER_NAMESPACE=abtme TF_ACC_TERRAFORM_PATH=$(which tofu) go test ./...`.
 
 Docs in `docs/` are generated from the schema and `examples/`:
 

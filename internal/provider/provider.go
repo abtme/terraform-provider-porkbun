@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"os"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
@@ -21,10 +22,11 @@ type PorkbunProvider struct {
 }
 
 type providerModel struct {
-	BaseURL      types.String `tfsdk:"base_url"`
-	APIKey       types.String `tfsdk:"api_key"`
-	SecretAPIKey types.String `tfsdk:"secret_api_key"`
-	MaxRetries   types.Int64  `tfsdk:"max_retries"`
+	BaseURL        types.String `tfsdk:"base_url"`
+	APIKey         types.String `tfsdk:"api_key"`
+	SecretAPIKey   types.String `tfsdk:"secret_api_key"`
+	MaxRetries     types.Int64  `tfsdk:"max_retries"`
+	AllowPurchases types.Bool   `tfsdk:"allow_purchases"`
 }
 
 // New returns a provider factory.
@@ -58,6 +60,11 @@ func (p *PorkbunProvider) Schema(_ context.Context, _ provider.SchemaRequest, re
 				Optional:    true,
 				Sensitive:   true,
 				Description: "Secret API key (sk1_...). Can also be set with PORKBUN_SECRET_API_KEY.",
+			},
+			"allow_purchases": schema.BoolAttribute{
+				Optional: true,
+				Description: "Let resources that spend money (registrations, renewals, transfers, hosting plans, mailboxes, closeouts, auto top-up) create or change things. " +
+					"Off by default: such a plan fails. Can also be set with PORKBUN_ALLOW_PURCHASES=true. Each of those resources also has its own max_cost_cents cap.",
 			},
 			"max_retries": schema.Int64Attribute{
 				Optional:    true,
@@ -96,6 +103,10 @@ func (p *PorkbunProvider) Configure(ctx context.Context, req provider.ConfigureR
 	if !cfg.MaxRetries.IsNull() && !cfg.MaxRetries.IsUnknown() {
 		c.MaxRetries = int(cfg.MaxRetries.ValueInt64())
 	}
+	c.AllowPurchases = strings.EqualFold(os.Getenv("PORKBUN_ALLOW_PURCHASES"), "true") || os.Getenv("PORKBUN_ALLOW_PURCHASES") == "1"
+	if !cfg.AllowPurchases.IsNull() && !cfg.AllowPurchases.IsUnknown() {
+		c.AllowPurchases = cfg.AllowPurchases.ValueBool()
+	}
 	resp.ResourceData = c
 	resp.DataSourceData = c
 }
@@ -116,6 +127,23 @@ func (p *PorkbunProvider) Resources(_ context.Context) []func() resource.Resourc
 		NewHostingSettingsResource,
 		NewHostingFileResource,
 		NewHostingWPCredentialsResource,
+		NewCloudflareRecordResource,
+		NewCloudflareProxyResource,
+		NewCloudflareZoneSettingsResource,
+		NewLinkInBioLinkOrderResource,
+		NewHostingStagingResource,
+		NewHostingBackupResource,
+		NewHostingDirectoryResource,
+		NewEmailPasswordResource,
+		NewSiteShareResource,
+		NewANSAgentResource,
+		NewDomainRegistrationResource,
+		NewDomainRenewalResource,
+		NewDomainTransferResource,
+		NewHostingPlanResource,
+		NewMailboxResource,
+		NewCloseoutPurchaseResource,
+		NewAccountAutoTopupResource,
 	}
 }
 
@@ -142,5 +170,11 @@ func (p *PorkbunProvider) DataSources(_ context.Context) []func() datasource.Dat
 		NewLinkInBioPageDataSource,
 		NewTransferDataSource,
 		NewAPIRequestDataSource,
+		NewCloudflareRecordsDataSource,
+		NewHostingPlansDataSource,
+		NewHostingBackupsDataSource,
+		NewRegistrationRequirementsDataSource,
+		NewAutoTopupDataSource,
+		NewSiteSharesDataSource,
 	}
 }

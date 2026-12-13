@@ -550,7 +550,7 @@ output "first_ns" {
 		},
 		resource.TestStep{
 			Config:      cfg(u, `data "porkbun_api_request" "bad" { path = "domain/create/example.com" }`),
-			ExpectError: regexp.MustCompile(`not a read-only endpoint`),
+			ExpectError: regexp.MustCompile(`not a read-only call`),
 		},
 	)
 }

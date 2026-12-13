@@ -1,0 +1,1 @@
+terraform import porkbun_hosting_plan.site example.com/PIXIESECURESTATICM2/300

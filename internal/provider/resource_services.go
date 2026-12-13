@@ -190,6 +190,7 @@ type webhookModel struct {
 	Enabled types.Bool   `tfsdk:"enabled"`
 	Secret  types.String `tfsdk:"secret"`
 	Created types.String `tfsdk:"create_date"`
+	Rotate  types.String `tfsdk:"rotate_secret_trigger"`
 }
 
 // NewWebhookResource returns the porkbun_webhook resource.
@@ -216,9 +217,13 @@ func (r *webhookResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"secret": schema.StringAttribute{
 				Computed: true, Sensitive: true, Description: "Signing secret for verifying deliveries.",
-				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				PlanModifiers: []planmodifier.String{secretPlan{}},
 			},
 			"create_date": idAttr("When the endpoint was created."),
+			"rotate_secret_trigger": schema.StringAttribute{
+				Optional:    true,
+				Description: "Change this value (e.g. to a date) to have Porkbun generate a new signing secret. Deliveries are signed with the new secret at once.",
+			},
 		},
 	}
 }
@@ -309,6 +314,14 @@ func (r *webhookResource) Update(ctx context.Context, req resource.UpdateRequest
 	}
 	plan.Secret = st.Secret
 	plan.fill(w)
+	if !plan.Rotate.Equal(st.Rotate) && known(plan.Rotate) {
+		rw, err := r.client.RotateWebhookSecret(st.ID.ValueString())
+		if err != nil {
+			resp.Diagnostics.AddError("Failed to rotate webhook secret", err.Error())
+			return
+		}
+		plan.Secret = types.StringValue(rw.Secret)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -1329,5 +1342,27 @@ func (r *wpCredentialsResource) Delete(ctx context.Context, req resource.DeleteR
 	}
 	if err := r.client.DeleteWPCredentials(st.Domain.ValueString(), uuid); err != nil && !client.IsNotFound(err) {
 		resp.Diagnostics.AddError("Failed to revoke WordPress credentials", err.Error())
+	}
+}
+
+// secretPlan keeps the webhook secret in the plan unless the rotate trigger
+// changes, in which case the new secret is unknown until apply.
+type secretPlan struct{}
+
+func (secretPlan) Description(context.Context) string {
+	return "keeps the secret unless rotate_secret_trigger changes"
+}
+func (secretPlan) MarkdownDescription(context.Context) string {
+	return "keeps the secret unless rotate_secret_trigger changes"
+}
+func (secretPlan) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if req.StateValue.IsNull() {
+		return
+	}
+	var planT, stateT types.String
+	req.Plan.GetAttribute(ctx, path.Root("rotate_secret_trigger"), &planT)
+	req.State.GetAttribute(ctx, path.Root("rotate_secret_trigger"), &stateT)
+	if planT.Equal(stateT) || !known(planT) {
+		resp.PlanValue = req.StateValue
 	}
 }

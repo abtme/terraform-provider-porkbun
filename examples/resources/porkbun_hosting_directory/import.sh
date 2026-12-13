@@ -1,0 +1,1 @@
+terraform import porkbun_hosting_directory.uploads example.com/uploads

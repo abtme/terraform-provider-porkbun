@@ -32,6 +32,8 @@ type Client struct {
 	MaxRetries int
 	// UserAgent is sent with every request.
 	UserAgent string
+	// AllowPurchases lets resources that spend money create things.
+	AllowPurchases bool
 }
 
 // New returns a client for the given base URL and key pair.
@@ -119,6 +121,16 @@ func (c *Client) Post(endpoint string, body map[string]interface{}, out interfac
 // Do performs one API call and decodes the JSON answer into out (if non-nil).
 // It returns any "warnings" Porkbun sent with a successful answer.
 func (c *Client) Do(method, endpoint string, query url.Values, body map[string]interface{}, out interface{}) ([]string, error) {
+	return c.do(method, endpoint, query, body, out, "")
+}
+
+// PostIdempotent is Post with an Idempotency-Key header: Porkbun replays the
+// first answer for 24 hours, so a retried purchase cannot charge twice.
+func (c *Client) PostIdempotent(endpoint, key string, body map[string]interface{}, out interface{}) ([]string, error) {
+	return c.do(http.MethodPost, endpoint, nil, body, out, key)
+}
+
+func (c *Client) do(method, endpoint string, query url.Values, body map[string]interface{}, out interface{}, idemKey string) ([]string, error) {
 	reqURL := c.BaseURL + "/" + strings.TrimLeft(endpoint, "/")
 	if len(query) > 0 {
 		reqURL += "?" + query.Encode()
@@ -139,7 +151,7 @@ func (c *Client) Do(method, endpoint string, query url.Values, body map[string]i
 	}
 
 	for attempt := 0; ; attempt++ {
-		respBody, status, retryAfter, err := c.once(method, reqURL, payload)
+		respBody, status, retryAfter, err := c.once(method, reqURL, payload, idemKey)
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +163,7 @@ func (c *Client) Do(method, endpoint string, query url.Values, body map[string]i
 	}
 }
 
-func (c *Client) once(method, reqURL string, payload []byte) ([]byte, int, time.Duration, error) {
+func (c *Client) once(method, reqURL string, payload []byte, idemKey string) ([]byte, int, time.Duration, error) {
 	var rdr io.Reader
 	if payload != nil {
 		rdr = bytes.NewReader(payload)
@@ -169,6 +181,9 @@ func (c *Client) once(method, reqURL string, payload []byte) ([]byte, int, time.
 	}
 	req.Header.Set("X-API-Key", c.APIKey)
 	req.Header.Set("X-Secret-API-Key", c.SecretAPIKey)
+	if idemKey != "" {
+		req.Header.Set("Idempotency-Key", idemKey)
+	}
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
 	}

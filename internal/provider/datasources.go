@@ -1068,7 +1068,19 @@ func NewTransferDataSource() datasource.DataSource {
 
 // readOnlyEndpoint matches endpoint names that only read. A data source runs
 // on every plan, so anything that changes, buys or sends is refused.
-var readOnlyEndpoint = regexp.MustCompile(`^(ping|ip|retrieve|retrieveByNameType|get[A-Za-z]*|list[A-Za-z]*|check[A-Za-z]*|search|scan|preflight|history|diff|plans|files|balance|invoices|invoice|apiSettings|eventTypes|deliveries|delivery|inventory|inviteStatus|certificates|verifyHost|shares|topupCryptoStatus)$`)
+var readOnlyEndpoint = regexp.MustCompile(`^(ping|ip|retrieve|retrieveByNameType|get[A-Za-z]*|list[A-Za-z]*|check[A-Za-z]*|search|scan|preflight|history|diff|plans|files|balance|invoices|invoice|apiSettings|eventTypes|deliveries|delivery|inventory|inviteStatus|certificates|verifyHost|shares|topupCryptoStatus|backups|invoicePdf|verifyManifest)$`)
+
+// getOnlyEndpoint reads with GET but changes settings with POST.
+var getOnlyEndpoint = regexp.MustCompile(`^(autoTopup|verifyArtifact)$`)
+
+// readOnlyCall reports whether method on path p only reads.
+func readOnlyCall(p, method string) bool {
+	if readOnlyPath(p) {
+		return true
+	}
+	segs := strings.Split(strings.Trim(p, "/"), "/")
+	return method == http.MethodGet && len(segs) >= 2 && segs[0] != "sandbox" && segs[0] != "mock" && getOnlyEndpoint.MatchString(segs[1])
+}
 
 func readOnlyPath(p string) bool {
 	segs := strings.Split(strings.Trim(p, "/"), "/")
@@ -1119,13 +1131,13 @@ func NewAPIRequestDataSource() datasource.DataSource {
 		},
 		read: func(ctx context.Context, c *client.Client, m *apiRequestModel, diags *diagsT) {
 			p := strings.Trim(m.Path.ValueString(), "/")
-			if !readOnlyPath(p) {
-				diags.AddError("Endpoint not allowed", fmt.Sprintf("%q is not a read-only endpoint. Use a resource for changes.", p))
-				return
-			}
 			method := http.MethodGet
 			if known(m.Method) {
 				method = m.Method.ValueString()
+			}
+			if !readOnlyCall(p, method) {
+				diags.AddError("Endpoint not allowed", fmt.Sprintf("%s %q is not a read-only call. Use a resource for changes.", method, p))
+				return
 			}
 			q := url.Values{}
 			if known(m.Query) {

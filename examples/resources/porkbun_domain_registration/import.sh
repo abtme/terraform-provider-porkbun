@@ -1,0 +1,1 @@
+terraform import porkbun_domain_registration.new example.org

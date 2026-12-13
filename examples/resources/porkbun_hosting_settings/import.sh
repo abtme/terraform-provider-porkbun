@@ -1,0 +1,1 @@
+terraform import porkbun_hosting_settings.this example.com

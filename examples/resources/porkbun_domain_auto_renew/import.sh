@@ -1,0 +1,1 @@
+terraform import porkbun_domain_auto_renew.this example.com
